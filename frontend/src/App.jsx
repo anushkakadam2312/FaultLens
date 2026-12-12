@@ -7,7 +7,11 @@ import {
   AlertTriangle,
   CheckCircle,
   Clock,
-  Bell
+  Bell,
+  Search,
+  Filter,
+  X,
+  BarChart3
 } from "lucide-react";
 
 import Sidebar from "./components/Sidebar";
@@ -26,6 +30,17 @@ function App() {
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState("");
   const [error, setError] = useState("");
+
+  // Alert management states
+  const [resolvingId, setResolvingId] = useState(null);
+  const [alertMessage, setAlertMessage] = useState("");
+  const [alertMessageType, setAlertMessageType] = useState("");
+
+  // Log filtering states
+  const [logSearch, setLogSearch] = useState("");
+  const [logLevel, setLogLevel] = useState("ALL");
+  const [logService, setLogService] = useState("ALL");
+  const [dateRange, setDateRange] = useState("7");
 
   // Fetch dashboard data and refresh every 15 seconds
   useEffect(() => {
@@ -71,9 +86,11 @@ function App() {
     return () => clearInterval(refreshInterval);
   }, []);
 
-  // Fetch logs when the Logs page is opened
+  // Fetch logs on Overview and Logs pages
   useEffect(() => {
-    if (activePage !== "Logs") return;
+    if (activePage !== "Logs" && activePage !== "Overview") {
+      return;
+    }
 
     const fetchLogs = async () => {
       setLogsLoading(true);
@@ -82,11 +99,17 @@ function App() {
       try {
         const data = await apiGet("/api/logs");
 
-        setLogs(
-          Array.isArray(data)
-            ? data
-            : data ? [data] : []
-        );
+        const logList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.value)
+            ? data.value
+            : Array.isArray(data?.content)
+              ? data.content
+              : Array.isArray(data?.data)
+                ? data.data
+                : [];
+
+        setLogs(logList);
       } catch (err) {
         setLogsError(
           "Unable to load logs. Check whether GET /api/logs is available in your backend."
@@ -100,6 +123,7 @@ function App() {
     fetchLogs();
   }, [activePage]);
 
+  // Dashboard summary cards
   const stats = [
     {
       title: "Monitored Services",
@@ -131,14 +155,425 @@ function App() {
     }
   ];
 
+  // Get only open fault events
   const openFaults = faultEvents.filter(
     (event) => event.status === "OPEN"
   );
 
+  // Safely get service name from a log
+  const getLogService = (log) => {
+    if (log.serviceName) return log.serviceName;
+
+    if (log.service?.name) return log.service.name;
+
+    const matchedService = services.find(
+      (service) => Number(service.id) === Number(log.serviceId)
+    );
+
+    return matchedService?.name || `Service #${log.serviceId}`;
+  };
+
+  // Log filtering
+  const filteredLogs = logs.filter((log) => {
+    const message = String(log.message || "").toLowerCase();
+    const level = String(log.level || "").toUpperCase();
+    const service = String(getLogService(log));
+
+    const searchText = logSearch.trim().toLowerCase();
+
+    const matchesSearch =
+      message.includes(searchText) ||
+      service.toLowerCase().includes(searchText);
+
+    const matchesLevel =
+      logLevel === "ALL" || level === logLevel;
+
+    const matchesService =
+      logService === "ALL" || service === logService;
+
+    return matchesSearch && matchesLevel && matchesService;
+  });
+
+  const serviceOptions = [
+    ...new Set(logs.map(getLogService))
+  ];
+
+  const clearLogFilters = () => {
+    setLogSearch("");
+    setLogLevel("ALL");
+    setLogService("ALL");
+  };
+
   const formatDate = (date) => {
     if (!date) return "N/A";
-    return new Date(date).toLocaleString();
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "N/A";
+    }
+
+    return parsedDate.toLocaleString();
   };
+
+  // ==============================
+  // ALERT MANAGEMENT
+  // ==============================
+
+  const handleResolve = async (eventId) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to resolve this alert?"
+    );
+
+    if (!confirmed) return;
+
+    setResolvingId(eventId);
+    setAlertMessage("");
+    setAlertMessageType("");
+
+    try {
+      const response = await fetch(
+        `http://localhost:8080/api/fault-events/${eventId}/resolve`,
+        {
+          method: "PATCH"
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Unable to resolve alert. Server returned ${response.status}.`
+        );
+      }
+
+      const updatedEvent = await response.json();
+
+      // Update the selected event immediately
+      setFaultEvents((previousEvents) =>
+        previousEvents.map((event) =>
+          event.id === eventId ? updatedEvent : event
+        )
+      );
+
+      setAlertMessage("Alert resolved successfully!");
+      setAlertMessageType("success");
+
+      // Refresh dashboard summary and fault events
+      try {
+        const [summaryData, eventsData] = await Promise.all([
+          apiGet("/api/dashboard/summary"),
+          apiGet("/api/fault-events")
+        ]);
+
+        setSummary(summaryData);
+
+        setFaultEvents(
+          Array.isArray(eventsData)
+            ? eventsData
+            : eventsData ? [eventsData] : []
+        );
+      } catch (refreshError) {
+        console.error(
+          "Dashboard refresh error:",
+          refreshError
+        );
+      }
+
+    } catch (err) {
+      console.error("Resolve Alert Error:", err);
+
+      setAlertMessage(
+        err.message || "Failed to resolve alert."
+      );
+      setAlertMessageType("error");
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  // ==============================
+  // MONITORING STATISTICS
+  // ==============================
+
+  const severityLevels = ["INFO", "WARN", "ERROR", "DEBUG"];
+
+  const severityStats = severityLevels.map((level) => ({
+    level,
+    count: logs.filter(
+      (log) => String(log.level || "").toUpperCase() === level
+    ).length
+  }));
+
+  const maxSeverityCount = Math.max(
+    1,
+    ...severityStats.map((item) => item.count)
+  );
+
+  // Count logs generated by each service
+  const serviceStats = Object.entries(
+    logs.reduce((counts, log) => {
+      const service = getLogService(log);
+      counts[service] = (counts[service] || 0) + 1;
+      return counts;
+    }, {})
+  )
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const maxServiceCount = Math.max(
+    1,
+    ...serviceStats.map((item) => item.count)
+  );
+
+  // Prepare ERROR activity according to selected date range
+  const getDateKey = (date) => {
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+  };
+
+  const errorLogs = logs.filter((log) => {
+    return (
+      String(log.level || "").toUpperCase() === "ERROR" &&
+      !Number.isNaN(
+        new Date(log.timestamp || log.createdAt).getTime()
+      )
+    );
+  });
+
+  let dailyErrorStats = [];
+
+  if (dateRange === "ALL") {
+    const groupedErrors = {};
+
+    errorLogs.forEach((log) => {
+      const date = new Date(log.timestamp || log.createdAt);
+      const key = getDateKey(date);
+
+      groupedErrors[key] = (groupedErrors[key] || 0) + 1;
+    });
+
+    dailyErrorStats = Object.entries(groupedErrors)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, count]) => ({
+        label: new Date(`${key}T00:00:00`).toLocaleDateString(
+          "en-IN",
+          { day: "2-digit", month: "short" }
+        ),
+        count
+      }));
+  } else {
+    const numberOfDays = Number(dateRange);
+
+    dailyErrorStats = Array.from(
+      { length: numberOfDays },
+      (_, index) => {
+        const date = new Date();
+        date.setHours(0, 0, 0, 0);
+        date.setDate(
+          date.getDate() - (numberOfDays - 1 - index)
+        );
+
+        const dateKey = getDateKey(date);
+
+        const count = errorLogs.filter((log) => {
+          const logDate = new Date(
+            log.timestamp || log.createdAt
+          );
+          return getDateKey(logDate) === dateKey;
+        }).length;
+
+        return {
+          label: date.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short"
+          }),
+          count
+        };
+      }
+    );
+  }
+
+  const maxDailyErrors = Math.max(
+    1,
+    ...dailyErrorStats.map((item) => item.count)
+  );
+
+  // ==============================
+  // MONITORING CHARTS
+  // ==============================
+
+  const renderMonitoringCharts = () => (
+    <>
+      <section className="monitoring-charts">
+
+        {/* Log Severity Distribution */}
+        <div className="chart-panel">
+
+          <div className="panel-header">
+            <h3>Daily Error Activity</h3>
+
+            <select
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value)}
+              style={{
+                padding: "8px 12px",
+                borderRadius: "6px",
+                background: "#1e293b",
+                color: "#f8fafc",
+                border: "1px solid #475569",
+                cursor: "pointer"
+              }}
+            >
+              <option value="7">Last 7 Days</option>
+              <option value="30">Last 30 Days</option>
+              <option value="ALL">All Time</option>
+            </select>
+          </div>
+
+          <p className="chart-subtitle">
+            Breakdown of application logs by severity
+          </p>
+
+          {logsLoading ? (
+            <p className="chart-empty">
+              Loading log statistics...
+            </p>
+          ) : logsError ? (
+            <p className="chart-empty">{logsError}</p>
+          ) : logs.length === 0 ? (
+            <p className="chart-empty">
+              No log data available.
+            </p>
+          ) : (
+            severityStats.map((item) => {
+              const percentage =
+                (item.count / maxSeverityCount) * 100;
+
+              return (
+                <div className="severity-row" key={item.level}>
+                  <span className="severity-label">
+                    {item.level}
+                  </span>
+
+                  <div className="severity-track">
+                    <div
+                      className={`severity-fill severity-${item.level.toLowerCase()}`}
+                      style={{ width: `${percentage}%` }}
+                    />
+                  </div>
+
+                  <span className="severity-count">
+                    {item.count}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Service Statistics */}
+        <div className="chart-panel">
+          <div className="panel-header">
+            <h3>Logs by Service</h3>
+            <Server size={20} />
+          </div>
+
+          <p className="chart-subtitle">
+            Number of logs generated by each service
+          </p>
+
+          {logsLoading ? (
+            <p className="chart-empty">
+              Loading service statistics...
+            </p>
+          ) : logsError ? (
+            <p className="chart-empty">{logsError}</p>
+          ) : serviceStats.length === 0 ? (
+            <p className="chart-empty">
+              No service log data available.
+            </p>
+          ) : (
+            serviceStats.map((item) => (
+              <div className="service-stat" key={item.name}>
+                <div className="service-stat-header">
+                  <span>{item.name}</span>
+                  <span>{item.count} logs</span>
+                </div>
+
+                <div className="service-stat-track">
+                  <div
+                    className="service-stat-fill"
+                    style={{
+                      width: `${
+                        (item.count / maxServiceCount) * 100
+                      }%`
+                    }}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+      </section>
+
+      {/* Daily Error Activity */}
+      <section
+        className="chart-panel"
+        style={{ marginTop: "20px" }}
+      >
+        <div className="panel-header">
+          <h3>Daily Error Activity</h3>
+          <Activity size={20} />
+        </div>
+
+        <p className="chart-subtitle">
+          Number of ERROR logs recorded during the selected date range
+        </p>
+
+        {logsLoading ? (
+          <p className="chart-empty">
+            Loading error activity...
+          </p>
+        ) : logsError ? (
+          <p className="chart-empty">{logsError}</p>
+        ) : dailyErrorStats.length === 0 ? (
+          <p className="chart-empty">
+            No error activity available for this period.
+          </p>
+        ) : (
+          dailyErrorStats.map((item) => (
+            <div className="severity-row" key={item.label}>
+              <span className="severity-label">
+                {item.label}
+              </span>
+
+              <div className="severity-track">
+                <div
+                  className="severity-fill severity-error"
+                  style={{
+                    width: `${
+                      (item.count / maxDailyErrors) * 100
+                    }%`
+                  }}
+                />
+              </div>
+
+              <span className="severity-count">
+                {item.count}
+              </span>
+            </div>
+          ))
+        )}
+      </section>
+    </>
+  );
+
+  // ==============================
+  // OVERVIEW
+  // ==============================
 
   const renderOverview = () => (
     <>
@@ -264,8 +699,14 @@ function App() {
           )}
         </div>
       </section>
+
+      {renderMonitoringCharts()}
     </>
   );
+
+  // ==============================
+  // SERVICES
+  // ==============================
 
   const renderServices = () => (
     <div className="dashboard-panel">
@@ -294,6 +735,10 @@ function App() {
     </div>
   );
 
+  // ==============================
+  // FAULT EVENTS
+  // ==============================
+
   const renderFaultEvents = () => (
     <div className="dashboard-panel">
       <div className="panel-header">
@@ -309,15 +754,25 @@ function App() {
         faultEvents.map((event) => (
           <div className="fault-item" key={event.id}>
             <div className="fault-icon">
-              <AlertTriangle size={20} />
+              {event.status === "OPEN" ? (
+                <AlertTriangle size={20} />
+              ) : (
+                <CheckCircle size={20} />
+              )}
             </div>
 
             <div>
               <h4>{event.serviceName}</h4>
               <p>{event.errorCount} errors detected</p>
               <p className="fault-time">
-                {formatDate(event.startedAt)}
+                Started: {formatDate(event.startedAt)}
               </p>
+
+              {event.resolvedAt && (
+                <p className="fault-time">
+                  Resolved: {formatDate(event.resolvedAt)}
+                </p>
+              )}
             </div>
 
             <span
@@ -335,6 +790,10 @@ function App() {
     </div>
   );
 
+  // ==============================
+  // LOGS
+  // ==============================
+
   const renderLogs = () => (
     <div className="dashboard-panel">
       <div className="panel-header">
@@ -346,28 +805,135 @@ function App() {
         <p>Loading logs...</p>
       ) : logsError ? (
         <p>{logsError}</p>
-      ) : logs.length === 0 ? (
-        <p>No logs found.</p>
       ) : (
-        logs.map((log, index) => (
-          <div className="fault-item" key={log.id ?? index}>
-            <div className="fault-icon">
-              <FileText size={20} />
+        <>
+          <div
+            style={{
+              display: "flex",
+              gap: "12px",
+              flexWrap: "wrap",
+              margin: "20px 0",
+              alignItems: "center"
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                flex: "1",
+                minWidth: "180px"
+              }}
+            >
+              <Search size={18} />
+
+              <input
+                type="text"
+                placeholder="Search logs..."
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                style={{
+                  padding: "10px",
+                  width: "100%",
+                  borderRadius: "6px",
+                  border: "1px solid #475569",
+                  background: "#1e293b",
+                  color: "white"
+                }}
+              />
             </div>
 
-            <div>
-              <h4>{log.level || "LOG"}</h4>
-              <p>{log.message}</p>
-              <p>{log.serviceName || log.service?.name || "Service"}</p>
-              <p className="fault-time">
-                {formatDate(log.timestamp || log.createdAt)}
-              </p>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px"
+              }}
+            >
+              <Filter size={16} />
+
+              <select
+                value={logLevel}
+                onChange={(e) => setLogLevel(e.target.value)}
+                style={{
+                  padding: "10px",
+                  borderRadius: "6px"
+                }}
+              >
+                <option value="ALL">All Levels</option>
+                <option value="INFO">INFO</option>
+                <option value="WARN">WARN</option>
+                <option value="ERROR">ERROR</option>
+                <option value="DEBUG">DEBUG</option>
+              </select>
             </div>
+
+            <select
+              value={logService}
+              onChange={(e) => setLogService(e.target.value)}
+              style={{
+                padding: "10px",
+                borderRadius: "6px"
+              }}
+            >
+              <option value="ALL">All Services</option>
+
+              {serviceOptions.map((service) => (
+                <option key={service} value={service}>
+                  {service}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={clearLogFilters}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "10px",
+                borderRadius: "6px",
+                cursor: "pointer"
+              }}
+            >
+              <X size={16} />
+              Clear Filters
+            </button>
           </div>
-        ))
+
+          <p style={{ marginBottom: "16px" }}>
+            Showing <strong>{filteredLogs.length}</strong> of{" "}
+            <strong>{logs.length}</strong> logs
+          </p>
+
+          {filteredLogs.length === 0 ? (
+            <p>No matching logs found.</p>
+          ) : (
+            filteredLogs.map((log, index) => (
+              <div className="fault-item" key={log.id ?? index}>
+                <div className="fault-icon">
+                  <FileText size={20} />
+                </div>
+
+                <div>
+                  <h4>{log.level || "LOG"}</h4>
+                  <p>{log.message || "No message available"}</p>
+                  <p>{getLogService(log)}</p>
+                  <p className="fault-time">
+                    {formatDate(log.timestamp || log.createdAt)}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+        </>
       )}
     </div>
   );
+
+  // ==============================
+  // ALERTS
+  // ==============================
 
   const renderAlerts = () => (
     <div className="dashboard-panel">
@@ -375,6 +941,19 @@ function App() {
         <h3>Open Alerts</h3>
         <Bell size={20} />
       </div>
+
+      {alertMessage && (
+        <p
+          style={{
+            margin: "12px 0",
+            color: alertMessageType === "success"
+              ? "#4ade80"
+              : "#f87171"
+          }}
+        >
+          {alertMessage}
+        </p>
+      )}
 
       {loading ? (
         <p>Loading alerts...</p>
@@ -390,41 +969,93 @@ function App() {
             <div>
               <h4>High error rate detected</h4>
               <p>{event.serviceName}</p>
-              <p>{event.errorCount} errors in {event.windowSeconds} seconds</p>
+
+              <p>
+                {event.errorCount} errors in{" "}
+                {event.windowSeconds} seconds
+              </p>
+
               <p className="fault-time">
                 {formatDate(event.startedAt)}
               </p>
             </div>
 
-            <span className="fault-status">OPEN</span>
+            <div
+              style={{
+                marginLeft: "auto",
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap"
+              }}
+            >
+              <span className="fault-status">OPEN</span>
+
+              <button
+                onClick={() => handleResolve(event.id)}
+                disabled={resolvingId === event.id}
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: "6px",
+                  border: "none",
+                  background: "#16a34a",
+                  color: "white",
+                  cursor: resolvingId === event.id
+                    ? "not-allowed"
+                    : "pointer",
+                  opacity: resolvingId === event.id ? 0.6 : 1
+                }}
+              >
+                {resolvingId === event.id
+                  ? "Resolving..."
+                  : "Resolve"}
+              </button>
+            </div>
           </div>
         ))
       )}
     </div>
   );
 
+  // ==============================
+  // SETTINGS
+  // ==============================
+
   const renderSettings = () => (
     <div className="dashboard-panel">
       <div className="panel-header">
         <h3>Settings</h3>
       </div>
-      <p>FaultLens application settings will be added in a future phase.</p>
+
+      <p>
+        FaultLens application settings will be added in a future phase.
+      </p>
+
       <p>Dashboard refresh interval: 15 seconds.</p>
     </div>
   );
+
+  // ==============================
+  // PAGE NAVIGATION
+  // ==============================
 
   const renderPage = () => {
     switch (activePage) {
       case "Services":
         return renderServices();
+
       case "Fault Events":
         return renderFaultEvents();
+
       case "Logs":
         return renderLogs();
+
       case "Alerts":
         return renderAlerts();
+
       case "Settings":
         return renderSettings();
+
       default:
         return renderOverview();
     }

@@ -23,14 +23,20 @@ public class LogService {
     private static final Set<String> VALID_LEVELS =
             Set.of("INFO", "WARN", "ERROR", "DEBUG");
 
+    private static final int ERROR_THRESHOLD = 5;
+    private static final int WINDOW_SECONDS = 60;
+
     private final LogRepository logRepository;
     private final MonitoredServiceRepository monitoredServiceRepository;
+    private final FaultEventService faultEventService;
 
     public LogService(
             LogRepository logRepository,
-            MonitoredServiceRepository monitoredServiceRepository) {
+            MonitoredServiceRepository monitoredServiceRepository,
+            FaultEventService faultEventService) {
         this.logRepository = logRepository;
         this.monitoredServiceRepository = monitoredServiceRepository;
+        this.faultEventService = faultEventService;
     }
 
     @Transactional
@@ -68,7 +74,35 @@ public class LogService {
             log.setTimestamp(LocalDateTime.now());
         }
 
-        return logRepository.save(log);
+        Log savedLog = logRepository.save(log);
+
+        // Automatically detect error spikes.
+        if ("ERROR".equals(level)) {
+
+            LocalDateTime endTime = savedLog.getTimestamp();
+            LocalDateTime startTime =
+                    endTime.minusSeconds(WINDOW_SECONDS);
+
+            List<Log> recentErrors =
+                    logRepository.findByService_IdAndLevelAndTimestampBetween(
+                            service.getId(),
+                            "ERROR",
+                            startTime,
+                            endTime
+                    );
+
+            long errorCount = recentErrors.size();
+
+            if (errorCount >= ERROR_THRESHOLD) {
+                faultEventService.recordDetection(
+                        service.getId(),
+                        errorCount,
+                        WINDOW_SECONDS
+                );
+            }
+        }
+
+        return savedLog;
     }
 
     @Transactional(readOnly = true)
