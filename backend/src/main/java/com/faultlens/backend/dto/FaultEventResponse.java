@@ -11,6 +11,7 @@ public class FaultEventResponse {
     private long errorCount;
     private int windowSeconds;
     private String status;
+    private String severity; // NEW
     private LocalDateTime startedAt;
     private LocalDateTime lastDetectedAt;
     private LocalDateTime resolvedAt;
@@ -22,6 +23,7 @@ public class FaultEventResponse {
             long errorCount,
             int windowSeconds,
             String status,
+            String severity,
             LocalDateTime startedAt,
             LocalDateTime lastDetectedAt,
             LocalDateTime resolvedAt
@@ -32,6 +34,7 @@ public class FaultEventResponse {
         this.errorCount = errorCount;
         this.windowSeconds = windowSeconds;
         this.status = status;
+        this.severity = severity;
         this.startedAt = startedAt;
         this.lastDetectedAt = lastDetectedAt;
         this.resolvedAt = resolvedAt;
@@ -61,6 +64,10 @@ public class FaultEventResponse {
         return status;
     }
 
+    public String getSeverity() {
+        return severity;
+    }
+
     public LocalDateTime getStartedAt() {
         return startedAt;
     }
@@ -73,4 +80,3 @@ public class FaultEventResponse {
         return resolvedAt;
     }
 }
-

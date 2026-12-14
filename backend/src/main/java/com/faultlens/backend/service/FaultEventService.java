@@ -29,6 +29,7 @@ public class FaultEventService {
         this.monitoredServiceRepository = monitoredServiceRepository;
     }
 
+    // Record or update detected fault
     @Transactional
     public FaultEventResponse recordDetection(
             Long serviceId,
@@ -61,9 +62,27 @@ public class FaultEventService {
         event.setWindowSeconds(windowSeconds);
         event.setLastDetectedAt(now);
 
+        // Automatically calculate severity
+        event.setSeverity(calculateSeverity(errorCount));
+
         return toResponse(faultEventRepository.save(event));
     }
 
+    // Calculate fault severity
+    private String calculateSeverity(long errorCount) {
+
+        if (errorCount >= 10) {
+            return "CRITICAL";
+        } else if (errorCount >= 5) {
+            return "HIGH";
+        } else if (errorCount >= 3) {
+            return "MEDIUM";
+        } else {
+            return "LOW";
+        }
+    }
+
+    // Get all fault events
     @Transactional(readOnly = true)
     public List<FaultEventResponse> getAllEvents() {
         return faultEventRepository.findAllByOrderByStartedAtDesc()
@@ -72,6 +91,7 @@ public class FaultEventService {
                 .toList();
     }
 
+    // Get fault event by ID
     @Transactional(readOnly = true)
     public FaultEventResponse getEventById(Long id) {
         FaultEvent event = faultEventRepository.findById(id)
@@ -83,6 +103,7 @@ public class FaultEventService {
         return toResponse(event);
     }
 
+    // Get fault events by service
     @Transactional(readOnly = true)
     public List<FaultEventResponse> getEventsByService(
             Long serviceId
@@ -101,6 +122,7 @@ public class FaultEventService {
                 .toList();
     }
 
+    // Resolve fault event
     @Transactional
     public FaultEventResponse resolveEvent(Long id) {
         FaultEvent event = faultEventRepository.findById(id)
@@ -109,40 +131,41 @@ public class FaultEventService {
                         "Fault event not found"
                 ));
 
-       if ("RESOLVED".equals(event.getStatus())) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Fault event is already resolved"
-                );
-                }
+        if ("RESOLVED".equals(event.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Fault event is already resolved"
+            );
+        }
 
         event.setStatus("RESOLVED");
         event.setResolvedAt(LocalDateTime.now());
 
         return toResponse(faultEventRepository.save(event));
     }
-    
-@Transactional(readOnly = true)
-public List<FaultEventResponse> getEventsByStatus(String status) {
 
-    if (!status.equalsIgnoreCase("OPEN")
-            && !status.equalsIgnoreCase("RESOLVED")) {
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Invalid status. Use OPEN or RESOLVED"
-        );
+    // Get fault events by status
+    @Transactional(readOnly = true)
+    public List<FaultEventResponse> getEventsByStatus(String status) {
+
+        if (!status.equalsIgnoreCase("OPEN")
+                && !status.equalsIgnoreCase("RESOLVED")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid status. Use OPEN or RESOLVED"
+            );
+        }
+
+        return faultEventRepository
+                .findByStatusOrderByStartedAtDesc(
+                        status.toUpperCase()
+                )
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
-    return faultEventRepository
-            .findByStatusOrderByStartedAtDesc(
-                    status.toUpperCase()
-            )
-            .stream()
-            .map(this::toResponse)
-            .toList();
-}
-
-
+    // Convert entity to response DTO
     private FaultEventResponse toResponse(FaultEvent event) {
         return new FaultEventResponse(
                 event.getId(),
@@ -151,6 +174,7 @@ public List<FaultEventResponse> getEventsByStatus(String status) {
                 event.getErrorCount(),
                 event.getWindowSeconds(),
                 event.getStatus(),
+                event.getSeverity(),
                 event.getStartedAt(),
                 event.getLastDetectedAt(),
                 event.getResolvedAt()

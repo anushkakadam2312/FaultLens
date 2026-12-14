@@ -217,6 +217,46 @@ function App() {
   };
 
   // ==============================
+  // FAULT SEVERITY BADGES
+  // ==============================
+
+  const getSeverityStyle = (severity) => {
+    const styles = {
+      LOW: {
+        background: "#14532d",
+        color: "#86efac"
+      },
+      MEDIUM: {
+        background: "#713f12",
+        color: "#fde68a"
+      },
+      HIGH: {
+        background: "#7f1d1d",
+        color: "#fca5a5"
+      },
+      CRITICAL: {
+        background: "#581c87",
+        color: "#e9d5ff"
+      }
+    };
+
+    const selectedSeverity = String(
+      severity || "LOW"
+    ).toUpperCase();
+
+    return {
+      padding: "5px 10px",
+      borderRadius: "6px",
+      fontSize: "12px",
+      fontWeight: "600",
+      display: "inline-block",
+      ...(
+        styles[selectedSeverity] || styles.LOW
+      )
+    };
+  };
+
+  // ==============================
   // ALERT MANAGEMENT
   // ==============================
 
@@ -658,15 +698,28 @@ function App() {
                     </p>
                   </div>
 
-                  <span
-                    className={
-                      isOpen
-                        ? "fault-status"
-                        : "resolved-status"
-                    }
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                      alignItems: "flex-end"
+                    }}
                   >
-                    {event.status}
-                  </span>
+                    <span style={getSeverityStyle(event.severity)}>
+                      {event.severity || "LOW"}
+                    </span>
+
+                    <span
+                      className={
+                        isOpen
+                          ? "fault-status"
+                          : "resolved-status"
+                      }
+                    >
+                      {event.status}
+                    </span>
+                  </div>
                 </div>
               );
             })
@@ -775,15 +828,28 @@ function App() {
               )}
             </div>
 
-            <span
-              className={
-                event.status === "OPEN"
-                  ? "fault-status"
-                  : "resolved-status"
-              }
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                alignItems: "flex-end"
+              }}
             >
-              {event.status}
-            </span>
+              <span style={getSeverityStyle(event.severity)}>
+                {event.severity || "LOW"}
+              </span>
+
+              <span
+                className={
+                  event.status === "OPEN"
+                    ? "fault-status"
+                    : "resolved-status"
+                }
+              >
+                {event.status}
+              </span>
+            </div>
           </div>
         ))
       )}
@@ -989,7 +1055,20 @@ function App() {
                 flexWrap: "wrap"
               }}
             >
-              <span className="fault-status">OPEN</span>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                  alignItems: "flex-end"
+                }}
+              >
+                <span style={getSeverityStyle(event.severity)}>
+                  {event.severity || "LOW"}
+                </span>
+
+                <span className="fault-status">OPEN</span>
+              </div>
 
               <button
                 onClick={() => handleResolve(event.id)}

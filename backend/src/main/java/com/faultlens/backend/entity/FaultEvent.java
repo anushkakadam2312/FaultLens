@@ -25,6 +25,10 @@ public class FaultEvent {
     @Column(nullable = false, length = 20)
     private String status = "OPEN";
 
+    // NEW: Fault severity
+    @Column(length = 20)
+    private String severity = "LOW";
+
     @Column(nullable = false)
     private LocalDateTime startedAt;
 
@@ -70,6 +74,15 @@ public class FaultEvent {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    // NEW: Severity getter and setter
+    public String getSeverity() {
+        return severity;
+    }
+
+    public void setSeverity(String severity) {
+        this.severity = severity;
     }
 
     public LocalDateTime getStartedAt() {
