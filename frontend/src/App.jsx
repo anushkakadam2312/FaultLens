@@ -42,6 +42,10 @@ function App() {
   const [logService, setLogService] = useState("ALL");
   const [dateRange, setDateRange] = useState("7");
 
+  // Fault event filters
+  const [severityFilter, setSeverityFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
   // Fetch dashboard data and refresh every 15 seconds
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -792,19 +796,159 @@ function App() {
   // FAULT EVENTS
   // ==============================
 
+  // Fault severity statistics are calculated from all fault events.
+  const faultStatistics = {
+    LOW: faultEvents.filter(
+      (event) => String(event.severity || "LOW").toUpperCase() === "LOW"
+    ).length,
+    MEDIUM: faultEvents.filter(
+      (event) => String(event.severity || "").toUpperCase() === "MEDIUM"
+    ).length,
+    HIGH: faultEvents.filter(
+      (event) => String(event.severity || "").toUpperCase() === "HIGH"
+    ).length,
+    CRITICAL: faultEvents.filter(
+      (event) => String(event.severity || "").toUpperCase() === "CRITICAL"
+    ).length
+  };
+
+  // Apply both severity and status filters.
+  const filteredFaultEvents = faultEvents.filter((event) => {
+    const eventSeverity = String(event.severity || "LOW").toUpperCase();
+    const eventStatus = String(event.status || "").toUpperCase();
+
+    const matchesSeverity =
+      severityFilter === "ALL" || eventSeverity === severityFilter;
+    const matchesStatus =
+      statusFilter === "ALL" || eventStatus === statusFilter;
+
+    return matchesSeverity && matchesStatus;
+  });
+
   const renderFaultEvents = () => (
     <div className="dashboard-panel">
+      {/* Fault Severity Statistics */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: "15px",
+          marginBottom: "25px"
+        }}
+      >
+        {[
+          { label: "LOW", count: faultStatistics.LOW, color: "#22c55e" },
+          { label: "MEDIUM", count: faultStatistics.MEDIUM, color: "#eab308" },
+          { label: "HIGH", count: faultStatistics.HIGH, color: "#ef4444" },
+          { label: "CRITICAL", count: faultStatistics.CRITICAL, color: "#a855f7" }
+        ].map((item) => (
+          <div
+            key={item.label}
+            style={{
+              background: "#1e293b",
+              padding: "18px",
+              borderRadius: "10px",
+              borderLeft: `4px solid ${item.color}`
+            }}
+          >
+            <p style={{ color: item.color, fontWeight: "600" }}>
+              {item.label}
+            </p>
+            <h2 style={{ marginTop: "8px", fontSize: "28px" }}>
+              {item.count}
+            </h2>
+            <p style={{ color: "#94a3b8", fontSize: "12px" }}>
+              Fault Events
+            </p>
+          </div>
+        ))}
+      </div>
+
       <div className="panel-header">
         <h3>All Fault Events</h3>
         <Activity size={20} />
       </div>
 
+      {/* Fault event filters */}
+      <div
+        style={{
+          display: "flex",
+          gap: "16px",
+          flexWrap: "wrap",
+          alignItems: "center",
+          margin: "20px 0"
+        }}
+      >
+        <div>
+          <label style={{ marginRight: "10px" }}>
+            Filter by Severity:
+          </label>
+          <select
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            style={{
+              padding: "10px 14px",
+              borderRadius: "6px",
+              background: "#1e293b",
+              color: "white",
+              border: "1px solid #475569"
+            }}
+          >
+            <option value="ALL">All Severities</option>
+            <option value="LOW">LOW</option>
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="HIGH">HIGH</option>
+            <option value="CRITICAL">CRITICAL</option>
+          </select>
+        </div>
+
+        <div>
+          <label style={{ marginRight: "10px" }}>
+            Filter by Status:
+          </label>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{
+              padding: "10px 14px",
+              borderRadius: "6px",
+              background: "#1e293b",
+              color: "white",
+              border: "1px solid #475569"
+            }}
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="OPEN">OPEN</option>
+            <option value="RESOLVED">RESOLVED</option>
+          </select>
+        </div>
+
+        <button
+          onClick={() => {
+            setSeverityFilter("ALL");
+            setStatusFilter("ALL");
+          }}
+          style={{
+            padding: "10px 14px",
+            borderRadius: "6px",
+            cursor: "pointer"
+          }}
+        >
+          Clear Filters
+        </button>
+      </div>
+
+      <p style={{ marginBottom: "16px" }}>
+        Showing <strong>{filteredFaultEvents.length}</strong> of{" "}
+        <strong>{faultEvents.length}</strong> fault events
+      </p>
+
       {loading ? (
         <p>Loading fault events...</p>
-      ) : faultEvents.length === 0 ? (
-        <p>No fault events found.</p>
+      ) : filteredFaultEvents.length === 0 ? (
+        <p>No fault events match the selected filters.</p>
       ) : (
-        faultEvents.map((event) => (
+        filteredFaultEvents.map((event) => (
           <div className="fault-item" key={event.id}>
             <div className="fault-icon">
               {event.status === "OPEN" ? (
@@ -820,7 +964,6 @@ function App() {
               <p className="fault-time">
                 Started: {formatDate(event.startedAt)}
               </p>
-
               {event.resolvedAt && (
                 <p className="fault-time">
                   Resolved: {formatDate(event.resolvedAt)}
@@ -839,7 +982,6 @@ function App() {
               <span style={getSeverityStyle(event.severity)}>
                 {event.severity || "LOW"}
               </span>
-
               <span
                 className={
                   event.status === "OPEN"
@@ -855,6 +997,9 @@ function App() {
       )}
     </div>
   );
+
+
+
 
   // ==============================
   // LOGS

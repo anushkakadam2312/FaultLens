@@ -19,6 +19,7 @@ public class FaultEventController {
         this.faultEventService = faultEventService;
     }
 
+    // Get all fault events
     @GetMapping
     public ResponseEntity<List<FaultEventResponse>> getAllEvents() {
         return ResponseEntity.ok(
@@ -26,41 +27,43 @@ public class FaultEventController {
         );
     }
 
+    // Get fault event by ID
     @GetMapping("/{id}")
     public ResponseEntity<FaultEventResponse> getEventById(
-            @PathVariable Long id
-    ) {
+            @PathVariable Long id) {
+
         return ResponseEntity.ok(
                 faultEventService.getEventById(id)
         );
     }
 
+    // Get fault events by service ID
     @GetMapping("/service/{serviceId}")
     public ResponseEntity<List<FaultEventResponse>> getEventsByService(
-            @PathVariable Long serviceId
-    ) {
+            @PathVariable Long serviceId) {
+
         return ResponseEntity.ok(
                 faultEventService.getEventsByService(serviceId)
         );
     }
 
+    // Resolve a fault event
     @PatchMapping("/{id}/resolve")
     public ResponseEntity<FaultEventResponse> resolveEvent(
-            @PathVariable Long id
-    ) {
+            @PathVariable Long id) {
+
         return ResponseEntity.ok(
                 faultEventService.resolveEvent(id)
         );
     }
 
-    
-@GetMapping("/status/{status}")
-public ResponseEntity<List<FaultEventResponse>> getEventsByStatus(
-        @PathVariable String status
-) {
-    return ResponseEntity.ok(
-            faultEventService.getEventsByStatus(status)
-    );
-}
+    // Get fault events by status
+    @GetMapping("/status/{status}")
+    public ResponseEntity<List<FaultEventResponse>> getEventsByStatus(
+            @PathVariable String status) {
 
+        return ResponseEntity.ok(
+                faultEventService.getEventsByStatus(status)
+        );
+    }
 }
